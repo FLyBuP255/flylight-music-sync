@@ -94,17 +94,17 @@ class TestEffects(unittest.TestCase):
         renderer = EffectRenderer(led_count=355)
         feats = AudioFeatures(bass=1.0, mid=0.4, treble=0.2, level=0.9, beat=True, bands=[0.5] * 32)
         for mode in EFFECT_NAMES:
-            frame = renderer.render(mode, "Неон", feats, brightness=1.0, center_led=189)
+            frame = renderer.render(mode, "Неон", feats, brightness=1.0, center_led=183)
             raw = frame_to_bytes(frame, 355)
             self.assertEqual(len(raw), 355 * 3)
 
-        # Specifically check center-outward wave seeds around 189 rather than 177
+        # Specifically check center-outward wave seeds around 183 rather than 177
         wave_renderer = EffectRenderer(led_count=355)
-        wave_frame = wave_renderer.render("Волна от центра", "Неон", feats, brightness=1.0, center_led=189)
+        wave_frame = wave_renderer.render("Волна от центра", "Неон", feats, brightness=1.0, center_led=183)
         raw = frame_to_bytes(wave_frame, 355)
-        bright_189 = sum(raw[189 * 3 : 189 * 3 + 3])
+        bright_183 = sum(raw[183 * 3 : 183 * 3 + 3])
         bright_177 = sum(raw[177 * 3 : 177 * 3 + 3])
-        self.assertGreater(bright_189, bright_177)
+        self.assertGreater(bright_183, bright_177)
 
 
 if __name__ == "__main__":
