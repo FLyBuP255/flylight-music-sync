@@ -15,7 +15,7 @@ from effects import EFFECT_NAMES, PALETTES, EffectRenderer
 
 DEFAULT_WLED_IP = "192.168.1.223"
 DEFAULT_LED_COUNT = 355
-DEFAULT_CENTER_LED = 197
+DEFAULT_CENTER_LED = 192
 TARGET_FPS = 60
 CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
 
