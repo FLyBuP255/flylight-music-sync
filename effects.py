@@ -64,6 +64,7 @@ class EffectRenderer:
         palette_name: str,
         features: AudioFeatures,
         brightness: float = 1.0,
+        center_led: int | None = None,
     ) -> object:
         """Render next frame and return (led_count, 3) uint8 NumPy array (or list if NumPy missing)."""
         n = self.led_count
@@ -82,7 +83,8 @@ class EffectRenderer:
             self._buf[i][1] *= fade
             self._buf[i][2] *= fade
 
-        mid_idx = n // 2
+        mid_idx = n // 2 if center_led is None else max(1, min(n - 2, int(center_led)))
+        max_span = max(1, mid_idx, n - 1 - mid_idx)
 
         if mode == "Волна от центра":
             # Scroll outwards from center
@@ -101,7 +103,7 @@ class EffectRenderer:
             c_hi = _sample_palette(pal, 1.0)
             glow = min(1.0, features.bass * 0.95 + self._beat_flash * 0.4)
             for i in range(n):
-                dist = abs(i - mid_idx) / max(1, mid_idx)
+                dist = abs(i - mid_idx) / max_span
                 wave = max(0.0, 1.0 - dist * (1.25 - glow * 0.85))
                 r = c_base[0] * wave * glow + c_hi[0] * features.treble * 0.35
                 g = c_base[1] * wave * glow + c_hi[1] * features.treble * 0.35
@@ -112,7 +114,7 @@ class EffectRenderer:
             bands = features.bands
             nb = len(bands)
             for i in range(n):
-                pos = abs(i - mid_idx) / max(1, mid_idx)  # bass in center, treble on edges
+                pos = abs(i - mid_idx) / max_span  # bass in center, treble on edges
                 b_idx = min(nb - 1, int(pos * (nb - 1)))
                 val = min(1.0, bands[b_idx] * 1.15)
                 c = _sample_palette(pal, pos)
@@ -135,11 +137,11 @@ class EffectRenderer:
                 self._buf[i][2] = min(255.0, max(self._buf[i][2], c_amb[2] * amb))
 
         else:  # "Энергия потока"
-            span = int(mid_idx * min(1.0, features.level * 1.2 + 0.06))
+            span = int(max_span * min(1.0, features.level * 1.2 + 0.06))
             for i in range(n):
                 dist = abs(i - mid_idx)
                 if dist <= span:
-                    c = _sample_palette(pal, dist / max(1, mid_idx))
+                    c = _sample_palette(pal, dist / max_span)
                     boost = 0.7 + 0.3 * self._beat_flash
                     self._buf[i] = [min(255.0, c[0] * boost), min(255.0, c[1] * boost), min(255.0, c[2] * boost)]
 

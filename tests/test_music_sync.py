@@ -90,6 +90,22 @@ class TestEffects(unittest.TestCase):
                 self.assertEqual(len(raw), 355 * 3)
                 self.assertTrue(any(b > 0 for b in raw), f"Effect {mode} produced empty frame")
 
+    def test_custom_center_led_shifts_peak(self) -> None:
+        renderer = EffectRenderer(led_count=355)
+        feats = AudioFeatures(bass=1.0, mid=0.4, treble=0.2, level=0.9, beat=True, bands=[0.5] * 32)
+        for mode in EFFECT_NAMES:
+            frame = renderer.render(mode, "Неон", feats, brightness=1.0, center_led=197)
+            raw = frame_to_bytes(frame, 355)
+            self.assertEqual(len(raw), 355 * 3)
+
+        # Specifically check center-outward wave seeds around 197 rather than 177
+        wave_renderer = EffectRenderer(led_count=355)
+        wave_frame = wave_renderer.render("Волна от центра", "Неон", feats, brightness=1.0, center_led=197)
+        raw = frame_to_bytes(wave_frame, 355)
+        bright_197 = sum(raw[197 * 3 : 197 * 3 + 3])
+        bright_177 = sum(raw[177 * 3 : 177 * 3 + 3])
+        self.assertGreater(bright_197, bright_177)
+
 
 if __name__ == "__main__":
     unittest.main()

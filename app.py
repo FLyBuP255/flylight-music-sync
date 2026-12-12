@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import tkinter as tk
+from pathlib import Path
 from tkinter import messagebox, ttk
 
 from audio_engine import AudioAnalyzer, AudioDevice, AudioFeatures, DesktopAudioCapture
@@ -13,14 +15,16 @@ from effects import EFFECT_NAMES, PALETTES, EffectRenderer
 
 DEFAULT_WLED_IP = "192.168.1.223"
 DEFAULT_LED_COUNT = 355
+DEFAULT_CENTER_LED = 197
 TARGET_FPS = 60
+CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
 
 
 class MusicSyncApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("FlyLight — Цветомузыка для ПК")
-        self.root.geometry("430x560")
+        self.root.geometry("430x610")
         self.root.resizable(False, False)
         self.root.configure(bg="#0b0d12")
 
@@ -30,10 +34,37 @@ class MusicSyncApp:
         self._sender: DDPSender | None = None
         self._devices: list[AudioDevice] = []
         self._latest_features = AudioFeatures()
+        self._saved = self._load_config()
 
         self._build_ui()
         self._refresh_devices()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _load_config(self) -> dict[str, object]:
+        try:
+            if CONFIG_PATH.is_file():
+                data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+        return {}
+
+    def _save_config(self) -> None:
+        data = {
+            "ip": self.ip_var.get().strip() or DEFAULT_WLED_IP,
+            "leds": self.leds_var.get().strip() or str(DEFAULT_LED_COUNT),
+            "center": int(self._cfg["center"]),
+            "mode": str(self._cfg["mode"]),
+            "pal": str(self._cfg["pal"]),
+            "sens": round(float(self._cfg["sens"]), 2),
+            "bri": round(float(self._cfg["bri"]), 2),
+            "smooth": round(float(self._cfg["smooth"]), 2),
+        }
+        try:
+            CONFIG_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
 
     def _build_ui(self) -> None:
         style = ttk.Style()
@@ -85,23 +116,28 @@ class MusicSyncApp:
         card = tk.Frame(self.root, bg="#151923", highlightthickness=1, highlightbackground="#252c3d")
         card.pack(fill="x", **pad)
 
-        self.ip_var = tk.StringVar(value=DEFAULT_WLED_IP)
-        self.leds_var = tk.StringVar(value=str(DEFAULT_LED_COUNT))
-        self.mode_var = tk.StringVar(value=EFFECT_NAMES[0])
-        self.pal_var = tk.StringVar(value=list(PALETTES.keys())[0])
+        mode_saved = str(self._saved.get("mode", EFFECT_NAMES[0]))
+        pal_saved = str(self._saved.get("pal", list(PALETTES.keys())[0]))
+        self.ip_var = tk.StringVar(value=str(self._saved.get("ip", DEFAULT_WLED_IP)))
+        self.leds_var = tk.StringVar(value=str(self._saved.get("leds", DEFAULT_LED_COUNT)))
+        self.center_var = tk.IntVar(value=int(self._saved.get("center", DEFAULT_CENTER_LED)))
+        self.mode_var = tk.StringVar(value=mode_saved if mode_saved in EFFECT_NAMES else EFFECT_NAMES[0])
+        self.pal_var = tk.StringVar(value=pal_saved if pal_saved in PALETTES else list(PALETTES.keys())[0])
         self.dev_var = tk.StringVar()
-        self.sens_var = tk.DoubleVar(value=1.1)
-        self.bri_var = tk.DoubleVar(value=1.0)
-        self.smooth_var = tk.DoubleVar(value=0.35)
+        self.sens_var = tk.DoubleVar(value=float(self._saved.get("sens", 1.1)))
+        self.bri_var = tk.DoubleVar(value=float(self._saved.get("bri", 1.0)))
+        self.smooth_var = tk.DoubleVar(value=float(self._saved.get("smooth", 0.35)))
 
         # Thread-safe plain-Python snapshot read by background audio/DDP loop
         self._cfg: dict[str, object] = {
+            "center": int(self.center_var.get()),
             "mode": self.mode_var.get(),
             "pal": self.pal_var.get(),
             "sens": float(self.sens_var.get()),
             "bri": float(self.bri_var.get()),
             "smooth": float(self.smooth_var.get()),
         }
+        self._bind_cfg_trace(self.center_var, "center")
         self._bind_cfg_trace(self.mode_var, "mode")
         self._bind_cfg_trace(self.pal_var, "pal")
         self._bind_cfg_trace(self.sens_var, "sens")
@@ -119,6 +155,7 @@ class MusicSyncApp:
         self.dev_combo = ttk.Combobox(dev_row, textvariable=self.dev_var, state="readonly")
         self.dev_combo.pack(fill="x", pady=(2, 0))
 
+        self._row_center_scale(card)
         self._row_scale(card, "Чувствительность", self.sens_var, 0.4, 2.5, 0.05)
         self._row_scale(card, "Яркость", self.bri_var, 0.1, 1.0, 0.05)
         self._row_scale(card, "Плавность", self.smooth_var, 0.05, 0.75, 0.05)
@@ -146,6 +183,27 @@ class MusicSyncApp:
         row.pack(fill="x", padx=10, pady=4)
         tk.Label(row, text=label, width=22, anchor="w", bg="#151923", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
         ttk.Combobox(row, textvariable=var, values=values, state="readonly").pack(side="right", fill="x", expand=True)
+
+    def _row_center_scale(self, parent: tk.Frame) -> None:
+        row = tk.Frame(parent, bg="#151923")
+        row.pack(fill="x", padx=10, pady=3)
+        tk.Label(row, text="Центр линии", width=15, anchor="w", bg="#151923", fg="#cbd5e1", font=("Segoe UI", 9)).pack(side="left")
+        val_lbl = tk.Label(row, textvariable=self.center_var, width=4, anchor="e", bg="#151923", fg="#f3f6fc", font=("Segoe UI", 9, "bold"))
+        val_lbl.pack(side="right")
+        tk.Scale(
+            row,
+            variable=self.center_var,
+            from_=1,
+            to=DEFAULT_LED_COUNT - 2,
+            resolution=1,
+            orient="horizontal",
+            showvalue=False,
+            bg="#151923",
+            fg="#f3f6fc",
+            troughcolor="#0b0d12",
+            highlightthickness=0,
+            bd=0,
+        ).pack(side="right", fill="x", expand=True)
 
     def _row_scale(self, parent: tk.Frame, label: str, var: tk.DoubleVar, frm: float, to: float, res: float) -> None:
         row = tk.Frame(parent, bg="#151923")
@@ -204,6 +262,7 @@ class MusicSyncApp:
             self._capture = None
             return
 
+        self._save_config()
         self._sender = DDPSender(ip, led_count=led_count)
         self.running = True
         self.toggle_btn.configure(text="⏹  Остановить цветомузыку", bg="#ef4444", activebackground="#dc2626")
@@ -242,6 +301,7 @@ class MusicSyncApp:
                 palette_name=str(self._cfg["pal"]),
                 features=self._latest_features,
                 brightness=float(self._cfg["bri"]),
+                center_led=int(self._cfg["center"]),
             )
             try:
                 self._sender.send_frame(frame)
@@ -277,6 +337,7 @@ class MusicSyncApp:
                 pass
             self._sender.close()
             self._sender = None
+        self._save_config()
         self.toggle_btn.configure(text="▶  Запустить цветомузыку", bg="#3b82f6", activebackground="#2563eb")
         self.status_lbl.configure(text="Остановлено (лента вернётся в обычный режим через ~2.5 сек)", fg="#8b95a7")
 
